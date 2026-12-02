@@ -135,7 +135,13 @@ const SRC = {
 };
 const PN = ['日間','晚間','夜間'];
 
-let cfg = Object.assign({zone:1,src:'biz',win:5,mode:'sound',cool:10,cal:100}, store.get('cfg',{}));
+const DEF={zone:1,src:'biz',win:5,mode:'sound',cool:10,cal:100};
+let cfg = Object.assign({}, DEF, store.get('cfg',{}));
+// 防呆：讀回的設定若不是有效數字就回到預設值，避免 NaN
+for(const k of ['zone','win','cool','cal']){ cfg[k]=Number(cfg[k]); if(!isFinite(cfg[k])) cfg[k]=DEF[k]; }
+if(!(cfg.zone>=0&&cfg.zone<=3)) cfg.zone=DEF.zone;
+if(!SRC[cfg.src]) cfg.src=DEF.src;
+if(cfg.mode!=='sound'&&cfg.mode!=='visual') cfg.mode=DEF.mode;
 let events = store.get('events',[]);
 const save = () => store.set('cfg',cfg);
 
@@ -189,7 +195,9 @@ function makeA(fs){
     const nr=s[0]+s[1]*c1+s[2]*c2,ni=s[1]*s1+s[2]*s2,dr=1+s[3]*c1+s[4]*c2,di=s[3]*s1+s[4]*s2;
     g*=Math.sqrt((nr*nr+ni*ni)/(dr*dr+di*di))}
   const G=1/g;
-  return x=>{let y=x*G;for(const s of S){const o=s[0]*y+s[5];s[5]=s[1]*y-s[3]*o+s[6];s[6]=s[2]*y-s[4]*o;y=o}return y};
+  return x=>{let y=x*G;for(const s of S){const o=s[0]*y+s[5];s[5]=s[1]*y-s[3]*o+s[6];s[6]=s[2]*y-s[4]*o;y=o}
+    if(!isFinite(y)){for(const s of S){s[5]=0;s[6]=0}return 0}   // 濾波器狀態壞掉就重置
+    return y};
 }
 
 // ---- 量測 ----
@@ -214,7 +222,9 @@ async function start(){
   node.onaudioprocess=ev=>{
     const d=ev.inputBuffer.getChannelData(0), every=spsec/10|0;
     for(let i=0;i<d.length;i++){
-      const y=A(d[i]), q=y*y;
+      const x=d[i]; if(!isFinite(x)) continue;          // 跳過異常取樣
+      const y=A(x), q=y*y;
+      if(!isFinite(fastMS)) fastMS=0; if(!isFinite(sum)) {sum=0;cnt=0;secMax=0}
       fastMS+=alpha*(q-fastMS); sum+=q; if(fastMS>secMax)secMax=fastMS; cnt++;
       if(++uiN>=every){uiN=0;showLAF(dB(fastMS))}
       if(cnt>=spsec){onSecond(dB(sum/cnt),dB(secMax));sum=cnt=secMax=0}
@@ -223,10 +233,10 @@ async function start(){
   src.connect(node); node.connect(mute); mute.connect(ctx.destination);
   ctx.onstatechange=()=>{ if(running && ctx.state!=='running') ctx.resume().catch(()=>{}) };
   try{ wake = await navigator.wakeLock?.request('screen') }catch(e){}
-  running=true; lastTick=Date.now(); $('go').textContent='停止監測'; $('go').classList.add('on');
+  running=true; store.set('wasRunning',true); lastTick=Date.now(); $('go').textContent='停止監測'; $('go').classList.add('on');
 }
 function stop(){
-  running=false;
+  running=false; store.set('wasRunning',false);
   try{node&&node.disconnect()}catch(e){} try{stream&&stream.getTracks().forEach(t=>t.stop())}catch(e){}
   try{ctx&&ctx.close()}catch(e){} try{wake&&wake.release()}catch(e){}
   ctx=null; $('go').textContent='開始監測'; $('go').classList.remove('on');
@@ -249,6 +259,7 @@ function showLAF(v){
 }
 
 function onSecond(leq1, max1){
+  if(!isFinite(leq1)||!isFinite(max1)) return;
   lastTick=Date.now();
   hist.push(leq1); if(hist.length>120) hist.shift(); draw();
   if(alarmOn) return;                         // 警報期間（含警報聲）不計入，避免自己吵到自己
@@ -331,6 +342,12 @@ new ResizeObserver(draw).observe($('cv'));
 setInterval(()=>{ $('clock').textContent=new Date().toLocaleTimeString('zh-TW',{hour12:false,hour:'2-digit',minute:'2-digit'}); renderStd(); },10000);
 $('clock').textContent=new Date().toLocaleTimeString('zh-TW',{hour12:false,hour:'2-digit',minute:'2-digit'});
 syncUI(); renderEvents(); draw();
+// 重新整理或重新開啟後，瀏覽器規定要再按一次按鈕才能用麥克風
+if(store.get('wasRunning',false)){
+  $('warn').textContent='頁面重新載入，監測已停止，請再按一次「開始監測」。';
+  $('laf').textContent='--';
+}
+window.addEventListener('pagehide',()=>{ try{stream&&stream.getTracks().forEach(t=>t.stop())}catch(e){} try{ctx&&ctx.close()}catch(e){} });
 }
 </script>
 </body>
