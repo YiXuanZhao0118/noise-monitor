@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0f1a17">
+<title>噪音監測</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700;900&family=Roboto+Mono:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0f1a17;--panel:#17251f;--line:#2a3d35;--ink:#e9f1ec;--dim:#8fa69b;--ok:#4cd68a;--warn:#ffb340;--bad:#ff4d4d}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Noto Sans TC",system-ui,sans-serif;-webkit-tap-highlight-color:transparent}
+main{max-width:560px;margin:auto;padding:calc(env(safe-area-inset-top) + 14px) 16px calc(env(safe-area-inset-bottom) + 24px)}
+h1{font-size:20px;margin:0}
+.top{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.chip{font-size:13px;color:var(--dim)}
+.std{margin:14px 0;padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--panel)}
+.std b{font-size:17px}.std .lim{font-family:"Roboto Mono",monospace;font-size:15px;margin-top:4px}
+.dial{text-align:center;padding:10px 0 4px}
+.big{font:700 clamp(64px,24vw,104px)/1 "Roboto Mono",monospace;letter-spacing:-2px;transition:color .3s}
+.unit{color:var(--dim);font-size:13px}
+.bar{height:12px;border-radius:6px;background:#0a1210;border:1px solid var(--line);position:relative;margin:14px 0 4px;overflow:hidden}
+.bar i{position:absolute;inset:0 auto 0 0;background:var(--ok);transition:width .1s,background .3s}
+.bar u{position:absolute;top:-2px;bottom:-2px;width:2px;background:#fff}
+.scale{display:flex;justify-content:space-between;font-size:11px;color:var(--dim);font-family:"Roboto Mono",monospace}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:14px 0}
+.cell{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:10px 12px}
+.cell small{color:var(--dim);font-size:12px;display:block}
+.cell div{font:700 28px "Roboto Mono",monospace}
+canvas{width:100%;height:150px;display:block;background:var(--panel);border:1px solid var(--line);border-radius:14px}
+.prog{font-size:12px;color:var(--dim);margin-top:8px;min-height:18px}
+button,select,input{font:inherit;font-size:16px;color:var(--ink)}
+.go{width:100%;min-height:56px;margin-top:14px;border:0;border-radius:14px;background:var(--ok);color:#06210f;font-weight:900;font-size:19px}
+.go.on{background:var(--bad);color:#fff}
+.ghost{background:none;border:1px solid var(--line);border-radius:10px;padding:8px 12px;min-height:40px}
+details{margin-top:16px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:4px 14px}
+summary{padding:10px 0;font-weight:700;cursor:pointer}
+label{display:block;margin:10px 0}label span{display:block;font-size:13px;color:var(--dim);margin-bottom:4px}
+select,input[type=number]{width:100%;min-height:44px;background:#0a1210;border:1px solid var(--line);border-radius:10px;padding:0 10px}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.seg button{min-height:44px;border-radius:10px;border:1px solid var(--line);background:#0a1210}
+.seg button.sel{background:var(--ok);color:#06210f;border-color:var(--ok);font-weight:700}
+.cal{display:grid;grid-template-columns:44px 1fr 44px;gap:6px;align-items:center}
+.cal button{min-height:44px;border-radius:10px;border:1px solid var(--line);background:#0a1210;font-size:20px}
+.cal input{text-align:center}
+.note{font-size:13px;color:var(--dim)}
+.ev{border-top:1px solid var(--line);padding:8px 0;font-size:14px}.ev:first-child{border:0}
+.ev b{color:var(--bad);font-family:"Roboto Mono",monospace}
+.warn{color:var(--warn);font-size:13px;margin-top:8px}
+#alarm{position:fixed;inset:0;z-index:9;display:none;flex-direction:column;justify-content:center;align-items:center;gap:14px;padding:24px;text-align:center;background:#7a0b0b;animation:flash 1s infinite}
+#alarm.show{display:flex}
+#alarm h2{font-size:30px;margin:0}
+#alarm .v{font:700 64px/1 "Roboto Mono",monospace}
+#alarm button{min-height:64px;width:min(320px,90%);border:0;border-radius:16px;background:#fff;color:#7a0b0b;font-size:22px;font-weight:900}
+@keyframes flash{50%{background:#b31212}}
+@media(prefers-reduced-motion:reduce){#alarm{animation:none}}
+</style>
+</head>
+<body>
+<main>
+  <div class="top"><h1>噪音監測</h1><span class="chip" id="clock"></span></div>
+
+  <div class="std"><b id="stdTitle"></b><div class="note" id="stdSrc"></div><div class="lim" id="stdLim"></div></div>
+
+  <div class="dial">
+    <div class="big" id="laf">--</div>
+    <div class="unit">即時 LAF dB(A)</div>
+    <div class="bar"><i id="barFill" style="width:0"></i><u id="barMark"></u></div>
+    <div class="scale"><span>30</span><span>50</span><span>70</span><span>90</span><span>110</span></div>
+  </div>
+
+  <div class="grid">
+    <div class="cell"><small id="leqLbl">Leq</small><div id="leq">--</div></div>
+    <div class="cell"><small id="maxLbl">Lmax</small><div id="lmax">--</div></div>
+  </div>
+  <canvas id="cv"></canvas>
+  <div class="prog" id="prog"></div>
+  <div class="warn" id="warn"></div>
+
+  <button class="go" id="go">開始監測</button>
+  <p class="note">監測時請讓這個頁面保持開著（可接充電）。鎖定螢幕或切到其他 App 會中斷量測。</p>
+
+  <details id="setBox">
+    <summary>設定</summary>
+    <label><span>噪音管制區</span><select id="zone"></select></label>
+    <label><span>音源類別</span><select id="src"></select></label>
+    <label><span>判定視窗（滑動 Leq）</span><select id="win"></select></label>
+    <label><span>超標提醒方式</span>
+      <div class="seg" id="mode"><button data-v="sound">聲音＋畫面</button><button data-v="visual">只有畫面</button></div>
+    </label>
+    <label><span>按「知道了」後多久內不再提醒</span><select id="cool"></select></label>
+    <label><span>校正偏移（dB）</span>
+      <div class="cal"><button id="calM">−</button><input type="number" id="cal" step="0.5" inputmode="decimal"><button id="calP">＋</button></div>
+    </label>
+    <p class="note">校正：把手機和標準噪音計放在同一處，對穩定的聲音同時量，調整偏移量直到兩邊的讀數一樣。沒校正過的數字只能參考。</p>
+    <button class="ghost" id="test">測試提醒</button>
+  </details>
+
+  <details>
+    <summary>超標紀錄 <span id="evN"></span></summary>
+    <div id="evList"></div>
+    <p><button class="ghost" id="csv">複製 CSV</button> <button class="ghost" id="clr">清除</button> <span class="note" id="csvMsg"></span></p>
+  </details>
+
+  <details>
+    <summary>法規依據與限制</summary>
+    <p class="note">標準值依環保署《噪音管制標準》（102.08.05 修正）20 Hz–20 kHz 均能音量 Leq；營建工程另判最大音量 Lmax；一般地區依《噪音管制區劃定作業準則》。時段：日間 07–19；晚間一、二類 19–22、三、四類 19–23；其餘為夜間。</p>
+    <p class="note">手機麥克風不是 CNS 7129／IEC 61672 認證噪音計，量到的是含背景音的整體音量，量測值沒有法律效力。要陳情請向縣市環保局（1999）申請稽查，這份紀錄可以當佐證。</p>
+  </details>
+</main>
+
+<div id="alarm" role="alertdialog" aria-modal="true">
+  <h2>噪音超標</h2>
+  <div class="v" id="alV"></div>
+  <div id="alD"></div>
+  <button id="ack">知道了</button>
+</div>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const store = {get(k,d){try{const v=localStorage.getItem('ng_'+k);return v==null?d:JSON.parse(v)}catch(e){return d}},
+               set(k,v){try{localStorage.setItem('ng_'+k,JSON.stringify(v))}catch(e){}}};
+
+// ---- 法規表 [日, 晚, 夜] ----
+const ZONES = ['第一類（極需安寧：醫院、學校周邊）','第二類（住宅區）','第三類（住商工混合）','第四類（工業區）'];
+const SRC = {
+  biz:{n:'娛樂／營業場所（餐廳、KTV、冷氣室外機等）',leq:[[55,50,40],[57,52,47],[67,57,52],[80,70,65]]},
+  factory:{n:'工廠（場）',leq:[[50,45,40],[57,52,47],[67,57,52],[80,70,65]]},
+  build:{n:'營建工程（施工）',leq:[[67,47,47],[67,57,47],[72,67,62],[80,70,65]],max:[[100,80,70],[100,80,70],[100,85,75],[100,85,75]]},
+  speaker:{n:'擴音設施（固定式）',leq:[[57,47,40],[72,57,47],[77,62,52],[82,72,62]]},
+  ambient:{n:'一般地區環境音量',leq:[[55,50,45],[60,55,50],[65,60,55],[75,70,65]],amb:true}
+};
+const PN = ['日間','晚間','夜間'];
+
+let cfg = Object.assign({zone:1,src:'biz',win:5,mode:'sound',cool:10,cal:100}, store.get('cfg',{}));
+let events = store.get('events',[]);
+const save = () => store.set('cfg',cfg);
+
+function period(d=new Date()){
+  const h=d.getHours(), q=cfg.zone<2, s=SRC[cfg.src];
+  const ds = s.amb ? (q?6:7) : 7, es = s.amb ? 20 : 19, ns = q?22:23;
+  return h>=ds&&h<es ? 0 : (h>=es&&h<ns ? 1 : 2);
+}
+function limits(){
+  const s=SRC[cfg.src], p=period();
+  return {leq:s.leq[cfg.zone][p], max:s.max?s.max[cfg.zone][p]:null, p};
+}
+
+// ---- 設定 UI ----
+$('zone').innerHTML = ZONES.map((z,i)=>`<option value="${i}">${z}</option>`).join('');
+$('src').innerHTML = Object.entries(SRC).map(([k,v])=>`<option value="${k}">${v.n}</option>`).join('');
+$('win').innerHTML = [1,2,5,10,15,30,60].map(m=>`<option value="${m}">${m} 分鐘</option>`).join('');
+$('cool').innerHTML = [1,5,10,30,60].map(m=>`<option value="${m}">${m} 分鐘</option>`).join('');
+function syncUI(){
+  $('zone').value=cfg.zone; $('src').value=cfg.src; $('win').value=cfg.win; $('cool').value=cfg.cool; $('cal').value=cfg.cal;
+  document.querySelectorAll('#mode button').forEach(b=>b.classList.toggle('sel',b.dataset.v===cfg.mode));
+  renderStd();
+}
+$('zone').onchange=e=>{cfg.zone=+e.target.value;save();renderStd()};
+$('src').onchange=e=>{cfg.src=e.target.value;save();renderStd()};
+$('win').onchange=e=>{cfg.win=+e.target.value;save();renderStd()};
+$('cool').onchange=e=>{cfg.cool=+e.target.value;save()};
+$('cal').onchange=e=>{const v=parseFloat(e.target.value);if(!isNaN(v)){cfg.cal=v;save()}};
+$('calM').onclick=()=>{cfg.cal-=0.5;save();$('cal').value=cfg.cal};
+$('calP').onclick=()=>{cfg.cal+=0.5;save();$('cal').value=cfg.cal};
+document.querySelectorAll('#mode button').forEach(b=>b.onclick=e=>{e.preventDefault();cfg.mode=b.dataset.v;save();syncUI()});
+
+function renderStd(){
+  const L=limits();
+  $('stdTitle').textContent = `${ZONES[cfg.zone].split('（')[0]}管制區・${PN[L.p]}`;
+  $('stdSrc').textContent = SRC[cfg.src].n;
+  $('stdLim').textContent = `Leq 標準 ${L.leq} dB(A)` + (L.max?`　Lmax 標準 ${L.max} dB(A)`:'');
+  $('leqLbl').textContent = `Leq（${cfg.win} 分鐘）`; $('maxLbl').textContent = `Lmax（${cfg.win} 分鐘）`;
+  $('barMark').style.left = ((L.leq-30)/80*100)+'%';
+}
+
+// ---- A 權濾波 (雙線性 + 預扭曲, 1 kHz 正規化) ----
+function makeA(fs){
+  const K=2*fs, w=f=>K*Math.tan(Math.PI*f/fs);
+  const w1=w(20.598997),w2=w(107.65265),w3=w(737.86223),w4=w(12194.217);
+  const bil=(b,a)=>{const K2=K*K,A0=a[0]*K2+a[1]*K+a[2];
+    return [(b[0]*K2+b[1]*K+b[2])/A0,2*(b[2]-b[0]*K2)/A0,(b[0]*K2-b[1]*K+b[2])/A0,2*(a[2]-a[0]*K2)/A0,(a[0]*K2-a[1]*K+a[2])/A0,0,0]};
+  const S=[bil([1,0,0],[1,2*w1,w1*w1]),bil([1,0,0],[1,w2+w3,w2*w3]),bil([0,0,1],[1,2*w4,w4*w4])];
+  const om=2*Math.PI*1000/fs;let g=1;
+  for(const s of S){const c1=Math.cos(om),s1=-Math.sin(om),c2=Math.cos(2*om),s2=-Math.sin(2*om);
+    const nr=s[0]+s[1]*c1+s[2]*c2,ni=s[1]*s1+s[2]*s2,dr=1+s[3]*c1+s[4]*c2,di=s[3]*s1+s[4]*s2;
+    g*=Math.sqrt((nr*nr+ni*ni)/(dr*dr+di*di))}
+  const G=1/g;
+  return x=>{let y=x*G;for(const s of S){const o=s[0]*y+s[5];s[5]=s[1]*y-s[3]*o+s[6];s[6]=s[2]*y-s[4]*o;y=o}return y};
+}
+
+// ---- 量測 ----
+let ctx=null, stream=null, node=null, running=false, wake=null;
+let fastMS=0, alpha=0, sum=0, cnt=0, secMax=0, spsec=48000, uiN=0;
+let secs=[], hist=[], lastAck=0, alarmOn=false, beepT=null, lastTick=0;
+const dB = ms => 10*Math.log10(Math.max(ms,1e-20)) + cfg.cal;
+
+async function start(){
+  $('warn').textContent='';
+  try{
+    stream = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+  }catch(e){ $('warn').textContent='無法使用麥克風：請在 Safari 允許麥克風權限，並確認網址是 https。'; return; }
+  ctx = new (window.AudioContext||window.webkitAudioContext)();
+  await ctx.resume();
+  const fs=ctx.sampleRate, A=makeA(fs);
+  alpha=1-Math.exp(-1/(fs*0.125)); spsec=Math.round(fs);
+  fastMS=sum=cnt=secMax=0; secs=[]; hist=[];
+  const src=ctx.createMediaStreamSource(stream);
+  node=ctx.createScriptProcessor(4096,1,1);
+  const mute=ctx.createGain(); mute.gain.value=0;
+  node.onaudioprocess=ev=>{
+    const d=ev.inputBuffer.getChannelData(0), every=spsec/10|0;
+    for(let i=0;i<d.length;i++){
+      const y=A(d[i]), q=y*y;
+      fastMS+=alpha*(q-fastMS); sum+=q; if(fastMS>secMax)secMax=fastMS; cnt++;
+      if(++uiN>=every){uiN=0;showLAF(dB(fastMS))}
+      if(cnt>=spsec){onSecond(dB(sum/cnt),dB(secMax));sum=cnt=secMax=0}
+    }
+  };
+  src.connect(node); node.connect(mute); mute.connect(ctx.destination);
+  ctx.onstatechange=()=>{ if(running && ctx.state!=='running') ctx.resume().catch(()=>{}) };
+  try{ wake = await navigator.wakeLock?.request('screen') }catch(e){}
+  running=true; lastTick=Date.now(); $('go').textContent='停止監測'; $('go').classList.add('on');
+}
+function stop(){
+  running=false;
+  try{node&&node.disconnect()}catch(e){} try{stream&&stream.getTracks().forEach(t=>t.stop())}catch(e){}
+  try{ctx&&ctx.close()}catch(e){} try{wake&&wake.release()}catch(e){}
+  ctx=null; $('go').textContent='開始監測'; $('go').classList.remove('on');
+  $('laf').textContent='--'; $('laf').style.color=''; $('prog').textContent='';
+}
+$('go').onclick=()=> running?stop():start();
+
+document.addEventListener('visibilitychange', async ()=>{
+  if(document.visibilityState==='visible' && running){
+    if(Date.now()-lastTick>5000) $('warn').textContent=`量測曾中斷（${new Date(lastTick).toLocaleTimeString()} 起），已繼續監測。`;
+    try{ wake = await navigator.wakeLock?.request('screen') }catch(e){}
+    ctx && ctx.resume().catch(()=>{});
+  }
+});
+
+function colorFor(v){const l=limits().leq;return v>l?'var(--bad)':v>l-5?'var(--warn)':'var(--ok)'}
+function showLAF(v){
+  $('laf').textContent=v.toFixed(1); $('laf').style.color=colorFor(v);
+  const f=$('barFill'); f.style.width=Math.max(0,Math.min(100,(v-30)/80*100))+'%'; f.style.background=colorFor(v);
+}
+
+function onSecond(leq1, max1){
+  lastTick=Date.now();
+  hist.push(leq1); if(hist.length>120) hist.shift(); draw();
+  if(alarmOn) return;                         // 警報期間（含警報聲）不計入，避免自己吵到自己
+  if(Date.now()-lastAck<3000) return;
+  const cap=cfg.win*60;
+  secs.push([leq1,max1]); if(secs.length>cap) secs.splice(0,secs.length-cap);
+  let e=0,mx=-1e9; for(const [l,m] of secs){e+=10**(l/10); if(m>mx)mx=m}
+  const leq=10*Math.log10(e/secs.length);
+  $('leq').textContent=leq.toFixed(1); $('lmax').textContent=mx.toFixed(1);
+  const L=limits();
+  $('leq').style.color = leq>L.leq?'var(--bad)':''; $('lmax').style.color = L.max&&mx>L.max?'var(--bad)':'';
+  if(secs.length<cap){ $('prog').textContent=`累積中 ${secs.length}/${cap} 秒，滿 ${cfg.win} 分鐘才開始判定`; return; }
+  $('prog').textContent=`判定中・每秒更新`; renderStd();
+  let hit=null;
+  if(leq>L.leq) hit=['Leq',leq,L.leq];
+  else if(L.max&&mx>L.max) hit=['Lmax',mx,L.max];
+  if(!hit || Date.now()-lastAck < cfg.cool*60000) return;
+  const ev={t:Date.now(),m:hit[0],v:+hit[1].toFixed(1),l:hit[2],z:cfg.zone,s:cfg.src,p:PN[L.p],w:cfg.win};
+  events.unshift(ev); if(events.length>500) events.pop(); store.set('events',events); renderEvents();
+  raise(ev);
+}
+
+// ---- 警報 ----
+function beep(){
+  if(!ctx) return;
+  const t=ctx.currentTime;
+  [0,0.25].forEach(dt=>{const o=ctx.createOscillator(),g=ctx.createGain();o.frequency.value=2000;
+    g.gain.setValueAtTime(0.0001,t+dt);g.gain.exponentialRampToValueAtTime(0.6,t+dt+0.02);g.gain.exponentialRampToValueAtTime(0.0001,t+dt+0.18);
+    o.connect(g);g.connect(ctx.destination);o.start(t+dt);o.stop(t+dt+0.2)});
+}
+function raise(ev){
+  alarmOn=true;
+  $('alV').textContent=`${ev.m} ${ev.v} dB(A)`;
+  $('alD').textContent=`標準 ${ev.l} dB(A)・${ZONES[ev.z].split('（')[0]}・${ev.p}・${ev.w} 分鐘`;
+  $('alarm').classList.add('show');
+  if(cfg.mode==='sound'){ beep(); beepT=setInterval(beep,1500); }
+}
+$('ack').onclick=()=>{
+  alarmOn=false; clearInterval(beepT); beepT=null; lastAck=Date.now();
+  $('alarm').classList.remove('show');
+};
+$('test').onclick=e=>{
+  e.preventDefault();
+  if(cfg.mode==='sound' && !ctx){ $('warn').textContent='先按「開始監測」，測試時才會有聲音。'; }
+  const L=limits(); raise({m:'Leq',v:L.leq+3,l:L.leq,z:cfg.zone,p:PN[L.p],w:cfg.win});
+  lastAck=0;
+};
+
+// ---- 紀錄 ----
+function renderEvents(){
+  $('evN').textContent = events.length?`（${events.length}）`:'';
+  $('evList').innerHTML = events.length ? events.slice(0,100).map(e=>
+    `<div class="ev">${new Date(e.t).toLocaleString('zh-TW',{hour12:false})}<br><b>${e.m} ${e.v}</b> &gt; 標準 ${e.l}・${ZONES[e.z].split('（')[0]}・${e.p}・${SRC[e.s].n.split('（')[0]}</div>`).join('')
+    : '<p class="note">還沒有超標紀錄。</p>';
+}
+$('csv').onclick=async()=>{
+  const rows=['時間,指標,量測dB(A),標準dB(A),管制區,時段,音源,視窗分鐘'].concat(events.slice().reverse().map(e=>
+    [new Date(e.t).toLocaleString('zh-TW',{hour12:false}),e.m,e.v,e.l,ZONES[e.z].split('（')[0],e.p,SRC[e.s].n.split('（')[0],e.w].join(',')));
+  try{await navigator.clipboard.writeText(rows.join('\n'));$('csvMsg').textContent='已複製，可貼到備忘錄或試算表'}
+  catch(e){$('csvMsg').textContent='無法複製'}
+};
+$('clr').onclick=()=>{ if($('clr').dataset.c){events=[];store.set('events',events);renderEvents();$('clr').textContent='清除';delete $('clr').dataset.c}
+  else{$('clr').dataset.c=1;$('clr').textContent='再按一次確認清除';setTimeout(()=>{$('clr').textContent='清除';delete $('clr').dataset.c},3000)} };
+
+// ---- 圖 ----
+function draw(){
+  const c=$('cv'), W=c.clientWidth, H=c.clientHeight, r=devicePixelRatio||1;
+  c.width=W*r; c.height=H*r; const g=c.getContext('2d'); g.scale(r,r);
+  const y=v=>H-8-(Math.max(30,Math.min(110,v))-30)/80*(H-16), L=limits().leq;
+  g.strokeStyle='#2a3d35'; g.fillStyle='#8fa69b'; g.font='11px Roboto Mono'; g.lineWidth=1;
+  [40,60,80,100].forEach(v=>{g.beginPath();g.moveTo(30,y(v));g.lineTo(W,y(v));g.stroke();g.fillText(v,4,y(v)+4)});
+  g.strokeStyle='#ff4d4d'; g.setLineDash([5,4]); g.beginPath(); g.moveTo(30,y(L)); g.lineTo(W,y(L)); g.stroke(); g.setLineDash([]);
+  g.fillStyle='#ff4d4d'; g.fillText('標準 '+L, W-58, y(L)-5);
+  if(hist.length<2) return;
+  g.strokeStyle='#4cd68a'; g.lineWidth=2; g.beginPath();
+  hist.forEach((v,i)=>{const x=30+(W-30)*(i+120-hist.length)/119; i?g.lineTo(x,y(v)):g.moveTo(x,y(v))}); g.stroke();
+}
+new ResizeObserver(draw).observe($('cv'));
+
+setInterval(()=>{ $('clock').textContent=new Date().toLocaleTimeString('zh-TW',{hour12:false,hour:'2-digit',minute:'2-digit'}); renderStd(); },10000);
+$('clock').textContent=new Date().toLocaleTimeString('zh-TW',{hour12:false,hour:'2-digit',minute:'2-digit'});
+syncUI(); renderEvents(); draw();
+}
+</script>
+</body>
+</html>
